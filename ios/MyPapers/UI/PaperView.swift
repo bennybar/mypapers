@@ -33,7 +33,18 @@ struct PaperView: View {
     private func content(_ p: Paper) -> some View {
         let asking = app.jobs.isAsking(id)
         let transcribing = app.jobs.isTranscribing(id)
+        // A Hebrew title reads from the right: the page shows it itself (the system's large title is always on the left).
+        let rtl = isRtl(p.displayTitle)
         List {
+            if rtl {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(p.displayTitle).font(.largeTitle.weight(.bold)).multilineTextAlignment(.trailing)
+                    if !p.subtitle.isEmpty { Text(p.subtitle).font(.subheadline).foregroundStyle(.secondary) }
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+            }
             // What it is at a glance: the amount, tags, when it runs out, what the AI is doing.
             Section {
                 if let a = p.amountText {
@@ -76,8 +87,9 @@ struct PaperView: View {
             } header: { Text("File") } footer: { Text(p.fileName ?? "") }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle(p.displayTitle)
-        .navigationSubtitle(p.subtitle)
+        .navigationTitle(rtl ? "" : p.displayTitle)
+        .navigationSubtitle(rtl ? "" : p.subtitle)
+        .navigationBarTitleDisplayMode(rtl ? .inline : .automatic)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {

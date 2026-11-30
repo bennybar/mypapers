@@ -87,6 +87,7 @@ import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.LayoutDirection
@@ -370,15 +371,19 @@ private fun DocumentDetails(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp),
     ) {
+        // A Hebrew title reads from the right, its subtitle under it.
+        val titleAlign = if (isRtl(doc.title())) TextAlign.Right else TextAlign.Left
         Text(
             doc.title(),
             style = MaterialTheme.typography.headlineMedium,
             color = if (doc.title.isBlank() && doc.vendor.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            textAlign = titleAlign,
+            modifier = Modifier.fillMaxWidth(),
         )
         val subtitle = doc.subtitle()
         if (subtitle.isNotEmpty()) {
             Spacer(Modifier.padding(top = 4.dp))
-            Text(subtitle, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(subtitle, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = titleAlign, modifier = Modifier.fillMaxWidth())
         }
         if (doc.aiState == AI_PENDING || doc.aiState == AI_FAILED) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
