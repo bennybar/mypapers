@@ -104,6 +104,7 @@ import com.bennybar.mypapers.nav.LocalNavAnimatedScope
 import com.bennybar.mypapers.nav.LocalSharedTransitionScope
 import com.bennybar.mypapers.nav.documentContainerKey
 import com.bennybar.mypapers.ui.Format
+import com.bennybar.mypapers.ui.layoutStart
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
@@ -552,20 +553,23 @@ internal fun DetailList(
     SelectionContainer {
         Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             details.forEach { d ->
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(d.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f, fill = false))
-                        // Rework this one with the AI ("as a table", "in English"): the result replaces it.
-                        if (onRework != null) {
-                            IconButton(shapes = IconButtonDefaults.shapes(), onClick = { onRework(d.label) }, modifier = Modifier.size(32.dp)) {
-                                Icon(Icons.Outlined.AutoAwesome, contentDescription = "Rework ${d.label} with AI", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                // A Hebrew detail reads from the right.
+                CompositionLocalProvider(LocalLayoutDirection provides if (isRtl(d.label + d.value)) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                    Column(Modifier.fillMaxWidth()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(d.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f, fill = false))
+                            // Rework this one with the AI ("as a table", "in English"): the result replaces it.
+                            if (onRework != null) {
+                                IconButton(shapes = IconButtonDefaults.shapes(), onClick = { onRework(d.label) }, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Outlined.AutoAwesome, contentDescription = "Rework ${d.label} with AI", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                }
                             }
+                            if (onExport != null) ExportButton(all = false, small = true) { pdf -> onExport(listOf(d), pdf) }
                         }
-                        if (onExport != null) ExportButton(all = false, small = true) { pdf -> onExport(listOf(d), pdf) }
+                        val table = tableRows(d.value)
+                        if (table != null) DetailTable(table)
+                        else Text(withLinks(shownDate(d.value)), style = MaterialTheme.typography.bodyLarge, textAlign = layoutStart(), modifier = Modifier.fillMaxWidth())
                     }
-                    val table = tableRows(d.value)
-                    if (table != null) DetailTable(table)
-                    else Text(withLinks(shownDate(d.value)), style = MaterialTheme.typography.bodyLarge)
                 }
             }
         }

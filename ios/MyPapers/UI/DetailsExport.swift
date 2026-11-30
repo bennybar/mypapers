@@ -18,6 +18,8 @@ struct DetailsPage: View {
                     Text(details[i].label).font(.subheadline).foregroundStyle(.secondary)
                     if let rows = tableRows(details[i].value) { DetailTable(rows: rows, scrolls: false) } else { Text(linked(shownDate(details[i].value))) }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .environment(\.layoutDirection, isRtl(details[i].label + details[i].value) ? .rightToLeft : .leftToRight)
             }
         }
         .padding(36)

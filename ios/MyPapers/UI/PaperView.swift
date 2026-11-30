@@ -339,6 +339,9 @@ struct DetailsSection: View {
                     Text(d.label).font(.subheadline).foregroundStyle(.secondary)
                     if let rows = tableRows(d.value) { DetailTable(rows: rows) } else { Text(linked(shownDate(d.value))).textSelection(.enabled) }
                 }
+                // A Hebrew detail reads from the right.
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .environment(\.layoutDirection, isRtl(d.label + d.value) ? .rightToLeft : .leftToRight)
                 .contextMenu {
                     Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = d.value }
                     if let onRework { Button("Rework with AI…", systemImage: "sparkles") { onRework(d.label) } }
