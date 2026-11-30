@@ -135,12 +135,15 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Button
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -792,54 +795,60 @@ private fun DocumentCard(doc: Document, signedIn: Boolean, selected: Boolean, on
                     clipInOverlayDuringTransition = OverlayClip(shape),
                 ),
         ) {
-            Column(Modifier.padding(20.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (selected) {
-                        Icon(
-                            Icons.Filled.CheckCircle, contentDescription = "Selected", tint = cs.tertiary,
-                            modifier = Modifier.padding(end = 12.dp).size(24.dp),
-                        )
-                    }
-                    Text(
-                        doc.title(),
-                        style = MaterialTheme.typography.titleMedium,
-                        textAlign = layoutStart(),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    doc.totalCents?.let {
+            // A Hebrew title reads from the right: title on the right, amount and the rest on the left.
+            CompositionLocalProvider(LocalLayoutDirection provides if (isRtl(doc.title())) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                Column(Modifier.padding(20.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (selected) {
+                            Icon(
+                                Icons.Filled.CheckCircle, contentDescription = "Selected", tint = cs.tertiary,
+                                modifier = Modifier.padding(end = 12.dp).size(24.dp),
+                            )
+                        }
                         Text(
-                            Format.amount(it, doc.currency),
+                            doc.title(),
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(start = 12.dp),
+                            textAlign = layoutStart(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        doc.totalCents?.let {
+                            Text(
+                                Format.amount(it, doc.currency),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(start = 12.dp),
+                            )
+                        }
+                        // Backed up to Google Drive yet (like Google Photos).
+                        if (signedIn) {
+                            Icon(
+                                if (doc.dirty) Icons.Outlined.CloudUpload else Icons.Outlined.CloudDone,
+                                contentDescription = if (doc.dirty) "Not backed up yet" else "Backed up",
+                                tint = if (doc.dirty) cs.outline else cs.primary,
+                                modifier = Modifier.padding(start = 12.dp).size(18.dp),
+                            )
+                        }
+                    }
+                    val subtitle = doc.subtitle()
+                    if (subtitle.isNotEmpty()) {
+                        Spacer(Modifier.padding(top = 4.dp))
+                        Text(
+                            subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = layoutStart(), modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    // Backed up to Google Drive yet (like Google Photos).
-                    if (signedIn) {
-                        Icon(
-                            if (doc.dirty) Icons.Outlined.CloudUpload else Icons.Outlined.CloudDone,
-                            contentDescription = if (doc.dirty) "Not backed up yet" else "Backed up",
-                            tint = if (doc.dirty) cs.outline else cs.primary,
-                            modifier = Modifier.padding(start = 12.dp).size(18.dp),
-                        )
+                    ExpiryLabel(doc, Modifier.padding(top = 8.dp))
+                    if (doc.tags.isNotEmpty()) {
+                        Spacer(Modifier.padding(top = 12.dp))
+                        // Tags go by their own language: on the left unless they're all Hebrew.
+                        CompositionLocalProvider(LocalLayoutDirection provides if (doc.tags.all { isRtl(it) }) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                            Box(Modifier.fillMaxWidth()) { TagRow(doc.tags) }
+                        }
                     }
+                    AiStatus(doc, Modifier.padding(top = 12.dp))
                 }
-                val subtitle = doc.subtitle()
-                if (subtitle.isNotEmpty()) {
-                    Spacer(Modifier.padding(top = 4.dp))
-                    Text(
-                        subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = layoutStart(), modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                ExpiryLabel(doc, Modifier.padding(top = 8.dp))
-                if (doc.tags.isNotEmpty()) {
-                    Spacer(Modifier.padding(top = 12.dp))
-                    TagRow(doc.tags)
-                }
-                AiStatus(doc, Modifier.padding(top = 12.dp))
             }
         }
     }

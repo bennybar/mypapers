@@ -352,7 +352,14 @@ struct PaperRow: View {
                 if signedIn { CloudMark(paper: paper) }
             }
             ExpiryLabel(paper: paper)
-            if !paper.tags.isEmpty { TagChips(tags: paper.tags).padding(.top, 2) }
+            if !paper.tags.isEmpty {
+                // Tags go by their own language: on the left unless they're all Hebrew.
+                let hebrew = paper.tags.allSatisfy(isRtl)
+                TagChips(tags: paper.tags)
+                    .environment(\.layoutDirection, hebrew ? .rightToLeft : .leftToRight)
+                    .frame(maxWidth: .infinity, alignment: hebrew == isRtl(paper.displayTitle) ? .leading : .trailing)
+                    .padding(.top, 2)
+            }
             AIStatusLine(paper: paper)
         }
         .padding(.vertical, 4)

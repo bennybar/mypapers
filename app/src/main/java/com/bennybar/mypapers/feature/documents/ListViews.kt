@@ -51,6 +51,7 @@ import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
@@ -60,9 +61,11 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.bennybar.mypapers.app
 import com.bennybar.mypapers.data.Document
@@ -168,42 +171,45 @@ private fun CloudMark(doc: Document, signedIn: Boolean, modifier: Modifier = Mod
 fun CompactRow(doc: Document, signedIn: Boolean, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, day: Int? = null) {
     val cs = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(16.dp)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .clip(shape)
-            .background(if (selected) cs.tertiaryContainer else cs.surfaceContainerLow)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .paperBounds(doc.id, shape)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        when {
-            selected -> Icon(Icons.Filled.CheckCircle, contentDescription = "Selected", tint = cs.tertiary, modifier = Modifier.size(32.dp))
-            day != null -> Text(
-                "$day",
-                style = MaterialTheme.typography.titleMedium,
-                color = cs.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.width(32.dp),
-            )
-            else -> Box(Modifier.size(34.dp).background(cs.secondaryContainer, doc.kindShape()), contentAlignment = Alignment.Center) {
-                Icon(doc.kindIcon(), contentDescription = doc.docType.ifBlank { null }, tint = cs.onSecondaryContainer, modifier = Modifier.size(18.dp))
+    // A Hebrew title reads from the right: title on the right, amount and the rest on the left.
+    CompositionLocalProvider(LocalLayoutDirection provides if (isRtl(doc.title())) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .clip(shape)
+                .background(if (selected) cs.tertiaryContainer else cs.surfaceContainerLow)
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .paperBounds(doc.id, shape)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when {
+                selected -> Icon(Icons.Filled.CheckCircle, contentDescription = "Selected", tint = cs.tertiary, modifier = Modifier.size(32.dp))
+                day != null -> Text(
+                    "$day",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = cs.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.width(32.dp),
+                )
+                else -> Box(Modifier.size(34.dp).background(cs.secondaryContainer, doc.kindShape()), contentAlignment = Alignment.Center) {
+                    Icon(doc.kindIcon(), contentDescription = doc.docType.ifBlank { null }, tint = cs.onSecondaryContainer, modifier = Modifier.size(18.dp))
+                }
             }
+            Text(
+                doc.title(),
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (day == null) Text(shortDate(Filters.paperDay(doc)), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            doc.totalCents?.let { Text(Format.amount(it, doc.currency), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold) }
+            CloudMark(doc, signedIn)
         }
-        Text(
-            doc.title(),
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (day == null) Text(shortDate(Filters.paperDay(doc)), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-        doc.totalCents?.let { Text(Format.amount(it, doc.currency), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold) }
-        CloudMark(doc, signedIn)
     }
 }
 
