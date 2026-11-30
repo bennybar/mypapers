@@ -149,6 +149,8 @@ struct CompactRow: View {
             if let a = paper.amountText { Text(a).fontWeight(.semibold).monospacedDigit() }
             if signedIn { CloudMark(paper: paper) }
         }
+        // A Hebrew title reads from the right: title on the right, amount and the rest on the left.
+        .environment(\.layoutDirection, isRtl(paper.displayTitle) ? .rightToLeft : .leftToRight)
     }
 }
 

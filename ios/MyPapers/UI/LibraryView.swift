@@ -356,6 +356,8 @@ struct PaperRow: View {
             AIStatusLine(paper: paper)
         }
         .padding(.vertical, 4)
+        // A Hebrew title reads from the right: title on the right, amount and the rest on the left.
+        .environment(\.layoutDirection, isRtl(paper.displayTitle) ? .rightToLeft : .leftToRight)
     }
 }
 
