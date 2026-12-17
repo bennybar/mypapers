@@ -43,7 +43,7 @@ enum SyncState: Equatable, Sendable {
  * (its fields) and `<id>.file` (the PDF or photo). Read Drive's change feed, push local changes, then
  * fetch missing files. A conflict goes to the side edited last ([Paper.updatedAt], also kept on the
  * Drive file so our own uploads coming back aren't downloaded). A paper deleted for good has both files
- * removed; [Paper.rev] holds the id of its `.json` there.
+ * removed; [Paper.rev] holds the id of its `.json` there. A shopping list is one file, `<id>.list`, synced the same way.
  */
 @MainActor @Observable
 final class DriveSync {
@@ -54,6 +54,7 @@ final class DriveSync {
     private(set) var lastSyncAt: Int64
 
     @ObservationIgnored private let store: PaperStore
+    @ObservationIgnored private let lists: ShoppingStore
     @ObservationIgnored private let settings: DriveSettings
     @ObservationIgnored private let fileURL: (String) -> URL
     /** nil while signed out. */
@@ -64,9 +65,11 @@ final class DriveSync {
 
     static let jsonSuffix = ".json"
     static let fileSuffix = ".file"
+    static let listSuffix = ".list"
 
-    init(store: PaperStore, settings: DriveSettings = DriveSettings(), fileURL: @escaping (String) -> URL = PaperFiles.url, drive: @escaping () -> (any DriveStore)?) {
+    init(store: PaperStore, lists: ShoppingStore, settings: DriveSettings = DriveSettings(), fileURL: @escaping (String) -> URL = PaperFiles.url, drive: @escaping () -> (any DriveStore)?) {
         self.store = store
+        self.lists = lists
         self.settings = settings
         self.fileURL = fileURL
         self.drive = drive
@@ -116,6 +119,8 @@ final class DriveSync {
                     p.dirty = true
                     p.fileUploaded = false
                 }
+                for l in self.lists.rows() { l.rev = nil; l.dirty = true }
+                self.lists.save()
                 self.store.save()
                 self.settings.syncedEmail = email
             }
@@ -128,6 +133,8 @@ final class DriveSync {
         await whileIdle {
             for p in self.allRows() { self.store.context.delete(p) }
             self.store.save()
+            for l in self.lists.rows() { self.lists.context.delete(l) }
+            self.lists.save()
             PaperFiles.deleteAll()
             self.forget()
             self.settings.syncedEmail = nil
@@ -155,6 +162,7 @@ final class DriveSync {
         do {
             try await pull(drive)
             try await push(drive)
+            for id in lists.dirty().map(\.id) { try await pushList(drive, id) }
             try await downloadFiles(drive)
             settings.lastSyncAt = Clock.nowMs
             lastSyncAt = settings.lastSyncAt
@@ -169,7 +177,7 @@ final class DriveSync {
         if token == nil {
             // First time with this account: everything there, then changes from before the listing on.
             let start = try await drive.startPageToken()
-            for f in try await drive.listAll() where f.name.hasSuffix(DriveSync.jsonSuffix) { try await applyRemote(drive, f) }
+            for f in try await drive.listAll() { try await applyAny(drive, f) }
             settings.pageToken = start
             token = start
         }
@@ -177,7 +185,7 @@ final class DriveSync {
             let page = try await drive.changes(token!)
             for c in page.changes {
                 if let f = c.file {
-                    if f.name.hasSuffix(DriveSync.jsonSuffix) { try await applyRemote(drive, f) }
+                    try await applyAny(drive, f)
                 } else {
                     removedRemotely(c.fileId)
                 }
@@ -186,6 +194,59 @@ final class DriveSync {
             settings.pageToken = token
             if page.done { break }
         }
+    }
+
+    private func applyAny(_ drive: any DriveStore, _ f: DriveFile) async throws {
+        if f.name.hasSuffix(DriveSync.jsonSuffix) { try await applyRemote(drive, f) }
+        if f.name.hasSuffix(DriveSync.listSuffix) { try await applyRemoteList(drive, f) }
+    }
+
+    private func applyRemoteList(_ drive: any DriveStore, _ f: DriveFile) async throws {
+        let id = String(f.name.dropLast(DriveSync.listSuffix.count))
+        if let local = lists.get(id), let remoteAt = f.updatedAt, local.updatedAt == remoteAt || (local.dirty && local.updatedAt > remoteAt) {
+            if local.rev != f.id { local.rev = f.id; lists.save() }
+            return
+        }
+        let data = try await drive.read(f.id)
+        let local = lists.get(id)
+        if let local, local.dirty, local.updatedAt >= ShoppingJSON.updatedAt(data) {
+            local.rev = f.id
+            lists.save()
+            return
+        }
+        let l = local ?? ShoppingList(id: id)
+        try ShoppingJSON.apply(data, to: l)
+        l.rev = f.id
+        l.dirty = false
+        l.deleted = false
+        if local == nil { lists.context.insert(l) }
+        lists.save()
+    }
+
+    private func pushList(_ drive: any DriveStore, _ id: String) async throws {
+        guard let l = lists.get(id), l.dirty else { return }
+        let name = id + DriveSync.listSuffix
+        let rev = l.rev
+        let target: String? = if let rev { rev } else { try await drive.find(name) }
+        guard let l = lists.get(id) else { return }
+        if l.deleted {
+            if let target { try await drive.delete(target) }
+            if let row = lists.get(id) { lists.remove(row) }
+            return
+        }
+        let pushedAt = l.updatedAt
+        let json = DriveContent.data(try ShoppingJSON.encode(l), mimeType: DriveClient.json)
+        let fileId: String
+        do {
+            fileId = try await drive.put(target, name: name, updatedAt: pushedAt, content: json)
+        } catch let e as DriveError where e.code == 404 {
+            fileId = try await drive.put(nil, name: name, updatedAt: pushedAt, content: json)
+        }
+        // Changed meanwhile: stays to be pushed again.
+        guard let after = lists.get(id) else { return }
+        after.rev = fileId
+        if after.updatedAt == pushedAt { after.dirty = false }
+        lists.save()
     }
 
     private func applyRemote(_ drive: any DriveStore, _ f: DriveFile) async throws {
@@ -230,6 +291,10 @@ final class DriveSync {
 
     /** A paper deleted for good on another device; an edit here since then brings it back. */
     private func removedRemotely(_ fileId: String) {
+        if let l = lists.rows().first(where: { $0.rev == fileId }) {
+            if l.dirty && !l.deleted { l.rev = nil; lists.save() } else { lists.remove(l) }
+            return
+        }
         guard let local = store.byRev(fileId) else { return }
         if local.dirty && !local.deleted {
             local.rev = nil

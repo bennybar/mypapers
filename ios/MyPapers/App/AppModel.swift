@@ -4,7 +4,7 @@ import SwiftUI
 import UserNotifications
 
 /** The tabs of the floating tab bar. */
-enum AppTab: Hashable { case papers, gmail, settings, search }
+enum AppTab: Hashable { case papers, shopping, gmail, settings, search }
 
 /** Where the navigation stack can go. */
 enum Route: Hashable {
@@ -12,6 +12,7 @@ enum Route: Hashable {
     case settings
     case gmail
     case trash
+    case shopping(String)
 }
 
 /**
@@ -25,6 +26,7 @@ final class AppModel {
 
     let container: ModelContainer
     let store: PaperStore
+    let shopping: ShoppingStore
     let conversations = Conversations()
     let ai = AISettings()
     let service: AIService
@@ -39,6 +41,9 @@ final class AppModel {
     var path: [Route] = []
     var searchPath: [Route] = []
     var settingsPath: [Route] = []
+    var shoppingPath: [Route] = []
+    /** Answers given so far about unclear items, by list and item: kept when the page is left halfway. */
+    var shoppingAnswers: [String: [String: ShopAnswer]] = [:]
     var namespace: Namespace.ID?
     /** A short message at the bottom ("Added", "Already in My Papers"). */
     var toastText: String?
@@ -47,21 +52,24 @@ final class AppModel {
 
     init() {
         do {
-            container = try ModelContainer(for: Paper.self, GmailCandidate.self, GmailSeen.self)
+            container = try ModelContainer(for: Paper.self, GmailCandidate.self, GmailSeen.self, ShoppingList.self)
         } catch {
             fatalError("Can't open the papers' store: \(error)")
         }
         store = PaperStore(context: container.mainContext)
+        shopping = ShoppingStore(context: container.mainContext)
         service = AIService(store: store, settings: ai, client: OpenAIClient())
         jobs = AIJobs(service: service, conversations: conversations)
         let account = account
         let client = DriveClient(token: { try await account.driveToken() })
-        sync = DriveSync(store: store, drive: { account.email == nil ? nil : client })
+        sync = DriveSync(store: store, lists: shopping, drive: { account.email == nil ? nil : client })
         gmail = GmailImporter(store: store, token: { try await account.accessToken(adding: [AppModel.gmailScope]) })
         store.onChanged = { [weak self] in
             self?.sync.requestSync()
             self?.scheduleReminders()
         }
+        shopping.onChanged = { [weak self] in self?.sync.requestSync() }
+        shopping.onAppended = { [weak self] in self?.shoppingAppended($0, $1, $2, $3) }
         store.onNeedsReading = { [weak self] id in self?.jobs.read(id) }
     }
 
@@ -70,6 +78,7 @@ final class AppModel {
         importInbox()
         store.purgeTrash()
         store.fillFullText()
+        tidyShopping()
         scheduleReminders()
         if account.email != nil { sync.requestSync(after: 0) }
         // With automatic reading on, read what came in while there was no key or from another device.
@@ -340,6 +349,7 @@ final class AppModel {
     /** A tapped notification: the paper, the Gmail finds or Settings. */
     func handleNotification(_ info: [AnyHashable: Any]) {
         if let id = info["paperId"] as? String { tab = .papers; path = [.paper(id)] }
+        else if let id = info["listId"] as? String { tab = .shopping; shoppingPath = shopping.live(id) == nil ? [] : [.shopping(id)] }
         else if (info["open"] as? String) == "gmail" { tab = .gmail }
         else if (info["open"] as? String) == "settings" { tab = .settings }
     }

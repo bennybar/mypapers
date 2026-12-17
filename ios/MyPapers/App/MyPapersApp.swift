@@ -29,7 +29,11 @@ struct MyPapersApp: App {
 
 /** Notification taps and banners while the app is open; the Gmail sweep's background task. */
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
-    @MainActor var app: AppModel?
+    @MainActor var app: AppModel? {
+        didSet { if let t = tapped { tapped = nil; app?.handleNotification(t) } }
+    }
+    /** A notification tapped while the app was closed: opened once there's an app to open it in. */
+    @MainActor private var tapped: [String: String]?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
@@ -63,10 +67,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         [.banner, .sound]
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    /** Not the async form: that one reports back off the main thread, and UIKit crashes on it. */
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
         let info = response.notification.request.content.userInfo
         let sendable = Dictionary(uniqueKeysWithValues: info.compactMap { k, v in (k as? String).flatMap { key in (v as? String).map { (key, $0) } } })
-        await MainActor.run { app?.handleNotification(sendable) }
+        // iOS calls this on the main thread.
+        MainActor.assumeIsolated {
+            if let app { app.handleNotification(sendable) } else { tapped = sendable }
+        }
+        done()
     }
 }
 
@@ -82,6 +91,9 @@ struct RootView: View {
             Tab("Papers", systemImage: "doc.text", value: AppTab.papers) {
                 NavigationStack(path: $app.path) { LibraryView().destinations() }
                 .toolbarVisibility(Self.onPaper(app.path) ? .hidden : .visible, for: .tabBar)
+            }
+            Tab("Shopping", systemImage: "cart", value: AppTab.shopping) {
+                NavigationStack(path: $app.shoppingPath) { ShoppingView().destinations() }
             }
             Tab("Gmail", systemImage: "envelope", value: AppTab.gmail) {
                 NavigationStack { GmailView().destinations() }
@@ -107,13 +119,26 @@ struct RootView: View {
             // For screenshots: `-open paper|settings|gmail|trash` and `-style cards|compact|grid|timeline`.
             let args = ProcessInfo.processInfo.arguments
             if args.contains("-debugJob") { app.jobs.debugJob() }
-            if args.contains("-demo") { DemoData.load(into: app.store) }
+            if args.contains("-demo") { DemoData.load(into: app.store); DemoData.loadShopping(into: app.shopping) }
             if let i = args.firstIndex(of: "-style"), i + 1 < args.count, let s = ListStyle(rawValue: args[i + 1]) { app.library.style = s }
             if let i = args.firstIndex(of: "-open"), i + 1 < args.count {
                 switch args[i + 1] {
                 case "paper": if let p = app.store.all().first { app.path = [.paper(p.id)] }
                 case "settings": app.tab = .settings
                 case "gmail": app.tab = .gmail
+                case "shopping": app.tab = .shopping
+                case "shoppingList": app.tab = .shopping; if let l = app.shopping.all().first(where: { $0.state == .ready }) { app.shoppingPath = [.shopping(l.id)] }
+                case "shoppingAsk": app.tab = .shopping; if let l = app.shopping.all().first(where: { $0.state == .asking }) { app.shoppingPath = [.shopping(l.id)] }
+                case "shoppingNotify":
+                    // In a few seconds, as when a list was read in the background.
+                    let content = UNMutableNotificationContent()
+                    content.title = "Your shopping list needs you"
+                    content.userInfo = ["listId": app.shopping.all().first { $0.state == .asking }?.id ?? ""]
+                    let request = UNNotificationRequest(identifier: "demo", content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 6, repeats: false))
+                    Task {
+                        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+                        try? await UNUserNotificationCenter.current().add(request)
+                    }
                 case "trash": app.tab = .settings; app.settingsPath = [.trash]
                 case "search": app.tab = .search
                 default: break
@@ -152,6 +177,7 @@ extension View {
             case .settings: SettingsView()
             case .gmail: GmailView()
             case .trash: TrashView()
+            case .shopping(let id): ShoppingListView(id: id)
             }
         }
     }

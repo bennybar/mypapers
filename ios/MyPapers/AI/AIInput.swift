@@ -40,9 +40,7 @@ enum AIInput {
     static func closeUpParts(fileURL: URL, mimeType: String?, fileName: String?) throws -> [AIPart] {
         let type = mimeType ?? PaperFiles.sniffMimeType(fileURL)
         if type == "application/pdf" && !PdfText.read(fileURL).isEmpty { return try parts(fileURL: fileURL, mimeType: mimeType, fileName: fileName) }
-        let pages: [CGImage] = type == "application/pdf"
-            ? pdfPages(fileURL, side: closeUpSide, limit: maxPdfPagesAsImages)
-            : decode(fileURL, maxSide: closeUpSide).map { [$0] } ?? []
+        let pages = pages(fileURL, mimeType: type)
         var out: [AIPart] = []
         for (p, page) in pages.enumerated() {
             out.append(text("Page \(p + 1) of \(pages.count), whole:"))
@@ -54,6 +52,67 @@ enum AIInput {
         }
         if out.isEmpty { throw AIError.message("Can't read this kind of file") }
         return out
+    }
+
+    /** The pages of a photo or a scan, in close-up size. */
+    static func pages(_ fileURL: URL, mimeType: String? = nil) -> [CGImage] {
+        (mimeType ?? PaperFiles.sniffMimeType(fileURL)) == "application/pdf"
+            ? pdfPages(fileURL, side: closeUpSide, limit: maxPdfPagesAsImages)
+            : decode(fileURL, maxSide: closeUpSide).map { [$0] } ?? []
+    }
+
+    // MARK: Pointing at a place
+
+    private static let gridColumns = 6
+
+    /** Rows about a handwritten line high. */
+    private static func gridRows(_ page: CGImage) -> Int {
+        min(40, max(6, Int((CGFloat(3 * gridColumns * page.height) / CGFloat(page.width)).rounded())))
+    }
+
+    /** Each page once more under a grid of labeled cells ("C7"), for the AI to say where something is: it names cells far better than it measures. */
+    static func gridParts(fileURL: URL) -> [AIPart] {
+        pages(fileURL).enumerated().flatMap { p, page in
+            [text("Page \(p + 1) with the grid (columns A to F, rows 1 to \(gridRows(page))):"), imagePart(gridded(page))]
+        }
+    }
+
+    static func gridded(_ page: CGImage) -> CGImage {
+        let rows = gridRows(page)
+        let image = scaled(page, maxSide: maxImageSide)
+        let size = CGSize(width: image.width, height: image.height)
+        let w = size.width / CGFloat(gridColumns), h = size.height / CGFloat(rows)
+        return render(size) {
+            UIImage(cgImage: image).draw(in: CGRect(origin: .zero, size: size))
+            let label: [NSAttributedString.Key: Any] = [.font: UIFont.boldSystemFont(ofSize: min(h * 0.4, 28)), .foregroundColor: UIColor.red.withAlphaComponent(0.8)]
+            UIColor.red.withAlphaComponent(0.35).setStroke()
+            for r in 0..<rows {
+                for c in 0..<gridColumns {
+                    let cell = CGRect(x: CGFloat(c) * w, y: CGFloat(r) * h, width: w, height: h)
+                    UIBezierPath(rect: cell).stroke()
+                    (cellName(c, r) as NSString).draw(at: CGPoint(x: cell.minX + 3, y: cell.minY + 1), withAttributes: label)
+                }
+            }
+        } ?? image
+    }
+
+    private static func cellName(_ column: Int, _ row: Int) -> String { "\("ABCDEF".map(String.init)[column])\(row + 1)" }
+
+    /** The piece of [pages] at [cells] ("p1 C7-D8"; no page = the first), with a little around it; nil if that isn't a place on them. */
+    static func crop(_ pages: [CGImage], cells: String) -> CGImage? {
+        guard let m = cells.uppercased().firstMatch(of: /(?:P(\d+)\s*)?\b([A-F])(\d+)(?:\s*[-–:]\s*([A-F])(\d+))?/) else { return nil }
+        let p = m.1.flatMap { Int($0) } ?? 1
+        guard pages.indices.contains(p - 1), let row = Int(m.3) else { return nil }
+        let page = pages[p - 1], rows = gridRows(page)
+        func column(_ s: Substring) -> Int { Array("ABCDEF").firstIndex(of: s.first!)! }
+        let columns = [column(m.2), m.4.map(column) ?? column(m.2)].sorted()
+        let lines = [row, m.5.flatMap { Int($0) } ?? row].sorted()
+        guard lines[0] >= 1, lines[1] <= rows else { return nil }
+        let w = CGFloat(page.width) / CGFloat(gridColumns), h = CGFloat(page.height) / CGFloat(rows)
+        let area = CGRect(x: CGFloat(columns[0]) * w, y: CGFloat(lines[0] - 1) * h,
+                          width: CGFloat(columns[1] - columns[0] + 1) * w, height: CGFloat(lines[1] - lines[0] + 1) * h)
+            .insetBy(dx: -w / 3, dy: -h / 2)
+        return page.cropping(to: area.intersection(CGRect(x: 0, y: 0, width: page.width, height: page.height)).integral)
     }
 
     /**

@@ -17,9 +17,9 @@ final class AIService {
         self.client = client
     }
 
-    private func config() throws -> AIConfig {
+    func config() throws -> AIConfig {
         let c = settings.config
-        guard c.isSet else { throw AIError.message("Add your OpenAI key in Settings first") }
+        guard c.isSet else { throw AIError.message("Add your AI key in Settings first") }
         return c
     }
 

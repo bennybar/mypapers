@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import Security
 
-/** The AI to read papers with: the user's own key, the model, and optionally a proxy in front of OpenAI. */
+/** The AI to read papers with: the user's own key, the model, and either Claude, OpenAI or a proxy in front of it. */
 struct AIConfig: Equatable, Sendable {
     var apiKey: String
     var model: String
@@ -10,11 +10,14 @@ struct AIConfig: Equatable, Sendable {
     var autoRead: Bool = false
     /** An OpenAI-compatible proxy (LiteLLM…), e.g. https://litellm.example.com/v1; blank: OpenAI itself. */
     var baseUrl: String = ""
+    /** Claude directly, with an Anthropic key ([baseUrl] doesn't apply). */
+    var claude: Bool = false
 
     var isSet: Bool { !apiKey.trimmingCharacters(in: .whitespaces).isEmpty }
 
     /** Where requests go: the proxy, or OpenAI. */
     var endpoint: String {
+        if claude { return AIConfig.anthropic }
         var s = baseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
         while s.hasSuffix("/") { s.removeLast() }
         return s.isEmpty ? AIConfig.openAI : s
@@ -22,17 +25,20 @@ struct AIConfig: Equatable, Sendable {
 
     /** Who answers, for messages ("OpenAI", or the proxy's host). */
     var provider: String {
+        if claude { return "Claude" }
         if baseUrl.trimmingCharacters(in: .whitespaces).isEmpty { return "OpenAI" }
         return URL(string: endpoint)?.host ?? endpoint
     }
 
     static let openAI = "https://api.openai.com/v1"
+    static let anthropic = "https://api.anthropic.com/v1"
     static let defaultModel = "gpt-5.4-mini"
+    static let defaultClaudeModel = "claude-opus-5-5"
 }
 
 /**
- * The user's own OpenAI key (or a proxy's), kept in this phone's Keychain only (never synced), and
- * the model and proxy, in UserDefaults.
+ * The user's own keys, OpenAI's (or a proxy's) and Claude's, kept in this phone's Keychain only (never
+ * synced), and which of the two is used, the models and the proxy, in UserDefaults.
  */
 @MainActor @Observable
 final class AISettings {
@@ -41,23 +47,31 @@ final class AISettings {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        config = AIConfig(
-            apiKey: Keychain.read("openai.key") ?? "",
-            model: defaults.string(forKey: "ai.model") ?? AIConfig.defaultModel,
+        config = AISettings.stored(defaults, claude: defaults.bool(forKey: "ai.claude"))
+    }
+
+    /** What's saved for Claude, or for OpenAI: each keeps its own key and model. */
+    func stored(claude: Bool) -> AIConfig { AISettings.stored(defaults, claude: claude) }
+
+    private static func stored(_ defaults: UserDefaults, claude: Bool) -> AIConfig {
+        AIConfig(
+            apiKey: Keychain.read(claude ? "claude.key" : "openai.key") ?? "",
+            model: defaults.string(forKey: claude ? "ai.claudeModel" : "ai.model") ?? (claude ? AIConfig.defaultClaudeModel : AIConfig.defaultModel),
             autoRead: defaults.bool(forKey: "ai.autoRead"),
-            baseUrl: defaults.string(forKey: "ai.baseUrl") ?? ""
+            baseUrl: claude ? "" : defaults.string(forKey: "ai.baseUrl") ?? "",
+            claude: claude
         )
     }
 
     func save(_ c: AIConfig) {
         let key = c.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        if key.isEmpty { Keychain.delete("openai.key") } else { Keychain.write("openai.key", key) }
-        let model = c.model.trimmingCharacters(in: .whitespacesAndNewlines)
-        defaults.set(model.isEmpty ? AIConfig.defaultModel : model, forKey: "ai.model")
+        let account = c.claude ? "claude.key" : "openai.key"
+        if key.isEmpty { Keychain.delete(account) } else { Keychain.write(account, key) }
+        defaults.set(c.model.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty, forKey: c.claude ? "ai.claudeModel" : "ai.model")
         defaults.set(c.autoRead, forKey: "ai.autoRead")
-        defaults.set(c.baseUrl.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "ai.baseUrl")
-        config = AIConfig(apiKey: key, model: model.isEmpty ? AIConfig.defaultModel : model, autoRead: c.autoRead,
-                          baseUrl: c.baseUrl.trimmingCharacters(in: .whitespacesAndNewlines))
+        if !c.claude { defaults.set(c.baseUrl.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "ai.baseUrl") }
+        defaults.set(c.claude, forKey: "ai.claude")
+        config = stored(claude: c.claude)
     }
 }
 

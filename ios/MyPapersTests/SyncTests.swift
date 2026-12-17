@@ -42,17 +42,20 @@ actor FakeDrive: DriveStore {
 @MainActor
 final class Phone {
     let store: PaperStore
+    let lists: ShoppingStore
     let dir: URL
     let engine: DriveSync
 
     init(_ drive: FakeDrive) throws {
-        let container = try ModelContainer(for: Paper.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let container = try ModelContainer(for: Paper.self, ShoppingList.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
         store = PaperStore(context: ModelContext(container))
+        lists = ShoppingStore(context: store.context)
         dir = FileManager.default.temporaryDirectory.appending(path: "phone-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let dir = self.dir
         engine = DriveSync(
             store: store,
+            lists: lists,
             settings: DriveSettings(defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!),
             fileURL: { dir.appending(path: $0) },
             drive: { drive },

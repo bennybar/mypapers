@@ -8,6 +8,7 @@ struct SettingsView: View {
         Form {
             AccountSection()
             AISection()
+            ShoppingSection()
             GmailSection()
             Section("Papers") {
                 NavigationLink(value: Route.trash) { Label("Trash", systemImage: "trash") }
@@ -75,6 +76,7 @@ private struct AccountSection: View {
 
 private struct AISection: View {
     @Environment(AppModel.self) private var app
+    @State private var claude = false
     @State private var key = ""
     @State private var model = ""
     @State private var server = ""
@@ -86,19 +88,29 @@ private struct AISection: View {
 
     var body: some View {
         let saved = app.ai.config
-        let config = AIConfig(apiKey: key.trimmingCharacters(in: .whitespaces), model: model.trimmingCharacters(in: .whitespaces).nilIfEmpty ?? AIConfig.defaultModel,
-                              autoRead: saved.autoRead, baseUrl: server.trimmingCharacters(in: .whitespaces))
-        let serverBad = !server.isEmpty && !server.lowercased().hasPrefix("https://")
+        let config = AIConfig(apiKey: key.trimmingCharacters(in: .whitespaces), model: model.trimmingCharacters(in: .whitespaces).nilIfEmpty ?? (claude ? AIConfig.defaultClaudeModel : AIConfig.defaultModel),
+                              autoRead: saved.autoRead, baseUrl: claude ? "" : server.trimmingCharacters(in: .whitespaces), claude: claude)
+        let serverBad = !claude && !server.isEmpty && !server.lowercased().hasPrefix("https://")
         Section {
-            Text("Your own OpenAI key (or your own proxy server) reads your papers: a clear title, the vendor, amounts, date, type and tags. The key stays on this phone.")
+            Text("Your own OpenAI or Claude key (or your own proxy server) reads your papers: a clear title, the vendor, amounts, date, type and tags. The key stays on this phone.")
                 .font(.subheadline).foregroundStyle(.secondary)
-            SecureField(server.isEmpty ? "OpenAI API key" : "API key", text: $key)
+            Picker("AI service", selection: $claude) {
+                Text("OpenAI or proxy").tag(false)
+                Text("Claude").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: claude) { show(app.ai.stored(claude: claude)); status = nil }
+            SecureField(claude ? "Claude API key" : server.isEmpty ? "OpenAI API key" : "API key", text: $key)
             TextField("Model", text: $model).textInputAutocapitalization(.never).autocorrectionDisabled()
-            VStack(alignment: .leading) {
-                TextField("Proxy server (optional)", text: $server, prompt: Text("https://litellm.example.com/v1"))
-                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                Text(serverBad ? "Starts with https:// (your key goes with each request, so it must be encrypted)" : "Leave empty for OpenAI. For LiteLLM or another OpenAI-compatible proxy: its address. It needs the Responses API.")
-                    .font(.caption).foregroundStyle(serverBad ? .red : .secondary)
+            if claude {
+                Text("The key is from platform.claude.com; each reading is charged there.").font(.caption).foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading) {
+                    TextField("Proxy server (optional)", text: $server, prompt: Text("https://litellm.example.com/v1"))
+                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Text(serverBad ? "Starts with https:// (your key goes with each request, so it must be encrypted)" : "Leave empty for OpenAI. For LiteLLM or another OpenAI-compatible proxy: its address. It needs the Responses API.")
+                        .font(.caption).foregroundStyle(serverBad ? .red : .secondary)
+                }
             }
             if let status { Text(status).font(.footnote) }
             HStack {
@@ -130,7 +142,8 @@ private struct AISection: View {
         .onAppear {
             guard !loaded else { return }
             loaded = true
-            key = saved.apiKey; model = saved.model; server = saved.baseUrl
+            claude = saved.claude
+            show(saved)
         }
         .sheet(isPresented: $confirmReread) {
             NavigationStack {
@@ -149,6 +162,23 @@ private struct AISection: View {
             }
             .presentationDetents([.medium])
         }
+    }
+
+    private func show(_ c: AIConfig) { key = c.apiKey; model = c.model; server = c.baseUrl }
+}
+
+private struct ShoppingSection: View {
+    @AppStorage("shopping.askAnything") private var askAnything = true
+
+    var body: some View {
+        Section {
+            Toggle(isOn: $askAnything) {
+                VStack(alignment: .leading) {
+                    Text("Ask about anything")
+                    Text("The AI asks about every item it's less than \(ShoppingReading.sureEnough)% sure of, amounts too. Off: only when it can't tell which product it is.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        } header: { Text("Shopping lists") }
     }
 }
 

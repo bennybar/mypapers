@@ -6,11 +6,11 @@ typealias AIPart = [String: String]
 
 /**
  * The OpenAI Responses API, with the user's own key: OpenAI itself, or an OpenAI-compatible proxy
- * (LiteLLM…). Every call is cancellable: cancelling the task drops the request, and a background
+ * (LiteLLM…); or Claude directly, see ClaudeAPI.swift. Every call is cancellable: cancelling the task drops the request, and a background
  * response being waited for is cancelled at the server too.
  */
 final class OpenAIClient: Sendable {
-    private let session: URLSession
+    let session: URLSession
     /** How often a background response is looked at. */
     private let pollInterval: Duration
     /** How long a background response may take before it's given up on. */
@@ -46,8 +46,9 @@ final class OpenAIClient: Sendable {
     /** Any structured answer: [schema] is the JSON schema it must follow; returns the answer's JSON text. */
     func complete(_ config: AIConfig, prompt: String, parts: [AIPart], schemaName: String, schema: String, effort: String = "low") async throws -> String {
         let reasoning = effortFor(config, effort)
-        let body = OpenAIClient.requestBody(model: config.model, prompt: prompt, parts: parts, schemaName: schemaName, schema: schema, effort: reasoning)
         do {
+            if config.claude { return try await claude(config, prompt: prompt, parts: parts, schema: schema, effort: reasoning) }
+            let body = OpenAIClient.requestBody(model: config.model, prompt: prompt, parts: parts, schemaName: schemaName, schema: schema, effort: reasoning)
             return try OpenAIClient.outputText(try await send(config, path: "/responses", body: body))
         } catch let e as AIError {
             guard turnedDownReasoning(config, e, sent: reasoning) else { throw e }
@@ -60,6 +61,8 @@ final class OpenAIClient: Sendable {
      * the background and it's fetched when done, instead of one connection held open all along.
      */
     func completeLong(_ config: AIConfig, prompt: String, parts: [AIPart], schemaName: String, schema: String, effort: String) async throws -> String {
+        // Claude's answers are streamed, long or short.
+        if config.claude { return try await complete(config, prompt: prompt, parts: parts, schemaName: schemaName, schema: schema, effort: effort) }
         let reasoning = effortFor(config, effort)
         var body = OpenAIClient.requestBody(model: config.model, prompt: prompt, parts: parts, schemaName: schemaName, schema: schema, effort: reasoning)
         body["background"] = true
@@ -123,7 +126,7 @@ final class OpenAIClient: Sendable {
 
     /** A model that doesn't reason turns down a reasoning effort with a 400 that names it: remembered. */
     private func turnedDownReasoning(_ config: AIConfig, _ e: AIError, sent: String?) -> Bool {
-        guard sent != nil, e.code == 400, e.localizedDescription.range(of: "reasoning", options: .caseInsensitive) != nil else { return false }
+        guard sent != nil, e.code == 400, e.localizedDescription.range(of: config.claude ? "effort" : "reasoning", options: .caseInsensitive) != nil else { return false }
         _ = noReasoning.withLock { $0.insert(key(config)) }
         return true
     }

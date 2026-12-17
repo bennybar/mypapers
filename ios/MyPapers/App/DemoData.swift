@@ -34,5 +34,40 @@ enum DemoData {
         paper("IKEA", "IKEA", "Receipt", "2026-09-02", 112900, ["Home"], daysAgo: 30)
         paper("Electric bill, August", "Israel Electric", "Invoice", "2026-08-30", 38820, ["Bills"], daysAgo: 40)
     }
+
+    /** A mixed Hebrew list, an English one, and one with the AI's questions. */
+    @MainActor
+    static func loadShopping(into store: ShoppingStore) {
+        guard store.all().isEmpty else { return }
+        func list(_ title: String, _ state: ShopState, _ items: [ShopItem]) {
+            let l = ShoppingList()
+            l.title = title; l.items = items; l.state = state; l.dirty = false
+            store.context.insert(l)
+            store.save()
+        }
+        list("", .ready, [ShopItem(name: "Milk", quantity: "2", area: .dairy), ShopItem(name: "Apples", area: .produce)])
+        var unclear = ShopItem(name: "חלב", area: .dairy)
+        unclear.question = "חלב או חלה?"
+        unclear.spot = "p1 C5-D6"
+        unclear.choices = [ShopChoice(name: "חלב", area: .dairy, sure: 60), ShopChoice(name: "חלה", area: .bakery, sure: 35)]
+        var tomatoes = ShopItem(name: "עגבניות", quantity: "1 ק״ג", area: .produce)
+        tomatoes.question = "1 או 7 ק״ג?"
+        tomatoes.spot = "p1 C3-E4"
+        tomatoes.choices = [ShopChoice(name: "עגבניות", area: .produce, quantity: "1 ק״ג", sure: 80), ShopChoice(name: "עגבניות", area: .produce, quantity: "7 ק״ג", sure: 15)]
+        list("ליל שישי", .asking, [tomatoes, unclear])
+        if let l = store.all().first(where: { $0.state == .asking }) {
+            let photo = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400)).jpegData(withCompressionQuality: 0.8) { ctx in
+                UIColor.white.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
+                ("עגבניות 1 ק״ג\nחלב" as NSString).draw(at: CGPoint(x: 250, y: 80), withAttributes: [.font: UIFont.systemFont(ofSize: 44)])
+            }
+            try? photo.write(to: PaperFiles.url(l.id))
+        }
+        list("שבת", .ready, [
+            ShopItem(name: "חלב", quantity: "2", area: .dairy), ShopItem(name: "ביצים", quantity: "תבנית", area: .dairy, sure: 72),
+            ShopItem(name: "עגבניות", quantity: "1 ק״ג", area: .produce), ShopItem(name: "מלפפונים", area: .produce, sure: 97),
+            ShopItem(name: "חלה", quantity: "2", area: .bakery), ShopItem(name: "Coca-Cola Zero", quantity: "6", area: .drinks),
+            ShopItem(name: "נייר טואלט", area: .cleaning), ShopItem(name: "פיתות", area: .bakery, done: true),
+        ])
+    }
 }
 #endif

@@ -179,7 +179,7 @@ final class AIJobs {
 
     // MARK: Running
 
-    private func start(_ key: String, title: String, subtitle: String, work: @escaping @MainActor () async -> Void) {
+    func start(_ key: String, title: String, subtitle: String, work: @escaping @MainActor () async -> Void) {
         tasks[key]?.cancel()
         let token = UUID()
         tokens[key] = token
@@ -224,7 +224,7 @@ final class AIJobs {
     #endif
 
     /** [op], again after a while when it failed in a way worth retrying, up to three times in all. */
-    private func withRetries<T>(_ op: () async throws -> T) async throws -> T {
+    func withRetries<T>(_ op: () async throws -> T) async throws -> T {
         var attempt = 0
         while true {
             do {
@@ -239,7 +239,7 @@ final class AIJobs {
         }
     }
 
-    private static func cancelled(_ error: Error) -> Bool {
+    static func cancelled(_ error: Error) -> Bool {
         Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled
     }
 
@@ -254,12 +254,13 @@ final class AIJobs {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
 
-    /** Done or failed; tapping opens the paper ("paperId" in userInfo), or the app. */
-    static func notify(_ title: String, _ body: String?, paperId: String?) {
+    /** Done or failed; tapping opens the paper ("paperId" in userInfo) or the shopping list ("listId"), or the app. */
+    static func notify(_ title: String, _ body: String?, paperId: String? = nil, listId: String? = nil) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body ?? ""
         if let paperId { content.userInfo = ["paperId": paperId] }
+        if let listId { content.userInfo = ["listId": listId] }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
 }

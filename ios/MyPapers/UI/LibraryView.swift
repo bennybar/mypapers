@@ -287,7 +287,7 @@ struct LibraryView: View {
             let n = unread == 1 ? "1 paper isn't" : "\(unread) papers aren't"
             return app.ai.config.isSet
                 ? Note(id: "unread", text: "\(n) read by the AI yet.", action: "Read Now", symbol: "sparkles") { app.readUnread() }
-                : Note(id: "unread", text: "\(n) read yet. Add your OpenAI key to fill in titles, amounts and tags.", action: "Add Key", symbol: "sparkles") { app.tab = .settings }
+                : Note(id: "unread", text: "\(n) read yet. Add your AI key to fill in titles, amounts and tags.", action: "Add Key", symbol: "sparkles") { app.tab = .settings }
         }
         return nil
     }
